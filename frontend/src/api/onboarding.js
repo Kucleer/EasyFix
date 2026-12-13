@@ -13,8 +13,6 @@ export const onboardingApi = {
   state(state) { return api.put('/me/onboarding', { state }) },
   photoStatus() { return api.get('/words/scan/status', fresh) },
   uploadPhoto(file) { return api.post('/words/scan', file, { headers: { 'Content-Type': file.type } }) },
-  scan(id) { return api.get(`/words/scan/${id}`, fresh) },
   scanPhoto(id) { return api.post(`/words/scan/${id}/advance`, null, { timeout: 180000 }) },
-  scanImage(id) { return api.get(`/words/scan/${id}/image`, { ...fresh, responseType: 'blob' }) },
   confirmPhoto(id, data) { return api.post(`/words/scan/${id}/confirm`, data) },
 }

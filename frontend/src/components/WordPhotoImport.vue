@@ -122,9 +122,7 @@ async function choose(event) {
 }
 
 const recognize = () => run(async () => {
-  const { data } = draft.value.status === 'working'
-    ? await onboardingApi.scan(draft.value.id)
-    : await onboardingApi.scanPhoto(draft.value.id)
+  const { data } = await onboardingApi.scanPhoto(draft.value.id)
   setDraft(data)
   if (data.status === 'failed') {
     error.value = data.attempts >= 3 ? '多次识别失败，请改用粘贴或文件。' : '本页识别失败。可重试，或改用粘贴或文件。'
