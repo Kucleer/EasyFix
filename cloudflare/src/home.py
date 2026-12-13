@@ -15,6 +15,7 @@ import targeted
 import weekly
 from database import Database
 from home_model import current_week_end, sky_counts, streak_days, top_names, week_days
+from onboarding import onboarding_progress
 from question_scope import current_student_id
 from weekly_model import DATE_FORMAT, window
 
@@ -85,6 +86,7 @@ async def build_home(db, request, moment: datetime) -> dict:
     dropped = [item for part in parts for item in part['dropped']]
     streak_dates = await recent_dictation_dates(db, moment, student_id) | flipped_dates
     return {
+        'onboarding': await onboarding_progress(db, student_id),
         'review': await review_part(db, student_id),
         'grading': await targeted.pending_grading(db, student_id),
         'targeted': {'last_created_at': await last_targeted_at(db, student_id)},

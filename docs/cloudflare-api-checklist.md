@@ -150,3 +150,25 @@
 - [x] `GET /api/admin/users`、`POST /api/admin/users`、`PUT /api/admin/users/{id}`、`POST /api/admin/users/{id}/students`、`PUT /api/admin/students/{id}`、`DELETE /api/admin/students/{id}`：只有管理员（guard 统一 403）。
 
 规则：学生数据只读写当前学生的，按编号访问别人的记录 404；学科、知识点、加星规则、成就、模型设置的写入只有管理员能做；提交的图片路径必须是本家庭上传的（`u<家庭编号>/…`），否则 404。
+
+## 教材与首次使用
+
+- [x] `GET /api/home` 返回 `onboarding` 学习状态
+- [x] `PUT /api/me/onboarding`
+- [x] `GET /api/textbooks`
+- [x] `GET /api/textbooks/{book_id}/units`
+- [x] `GET /api/me/textbooks/{subject_id}`
+- [x] `PUT /api/me/textbooks/{subject_id}`
+- [x] `POST /api/admin/textbooks/preview`
+- [x] `PUT /api/admin/textbooks`
+- [x] `POST /api/words/textbook/preview`
+- [x] `POST /api/words/textbook/confirm`
+- [x] `GET /api/words` 支持 `word_ids` 查询个人练习组
+- [x] `GET /api/words/scan/status`
+- [x] `POST /api/words/scan`
+- [x] `GET /api/words/scan/{scan_id}`
+- [x] `GET /api/words/scan/{scan_id}/image`
+- [x] `POST /api/words/scan/{scan_id}/advance`
+- [x] `POST /api/words/scan/{scan_id}/confirm`
+
+浏览器业务请求发送 `X-EasyFix-Expected-Student`，Cookie 仍是身份来源。发布按 D1 迁移、Worker、Pages 的顺序执行。新页面验证通过后打开 `runtime_config.require_student_context`，过期页面的无标识写入返回 409。照片可用性由 `runtime_config.word_photo_import` 控制，值为 `agent` 时只供 Agent 验收，值为 `true` 时向家庭开放。

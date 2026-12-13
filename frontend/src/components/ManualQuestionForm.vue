@@ -141,6 +141,7 @@
 </template>
 
 <script setup>
+import { readStudentPreference, writeStudentPreference } from '@/stores/studentContext'
 import { useCatalogStore } from '@/stores/catalog'
 // 手工录入一道错题的表单：图片上传、基本信息、题目内容、难度与分类、保存
 import MathText from '@/components/MathText.vue'
@@ -166,7 +167,7 @@ const appConfigStore = useAppConfigStore()
 
 /** 读 localStorage 里保存的上次选择（整数），没有时返回 null。 */
 const read_last_choice = (key) => {
-  const value = localStorage.getItem(key)
+  const value = readStudentPreference(key)
   return value ? parseInt(value) : null
 }
 
@@ -292,9 +293,9 @@ const submitQuestion = async () => {
     submittedQuestion.value = data
 
     // 保存学科/年级/学期到 localStorage
-    localStorage.setItem('lastSubjectId', form.subject_id)
-    if (form.grade) localStorage.setItem('lastGrade', form.grade)
-    if (form.semester) localStorage.setItem('lastSemester', form.semester)
+    writeStudentPreference('lastSubjectId', form.subject_id)
+    if (form.grade) writeStudentPreference('lastGrade', form.grade)
+    if (form.semester) writeStudentPreference('lastSemester', form.semester)
 
     // 重置表单（保留基本信息）
     form.parsed_question = ''

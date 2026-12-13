@@ -137,6 +137,8 @@ async def submit_session(db,student_id,payload):
     for item in results:validate_result_item(item)
     ids=[item['word_id'] for item in results]
     if len(set(ids))!=len(ids):raise HTTPException(422,'重复的单词结果')
+    if not await db.first('SELECT id FROM word_review WHERE id=? AND student_id=? AND deleted=0', (session_id,student_id)):
+        raise HTTPException(404,'复习场次不存在')
     fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     key='word-submit:'+str(session_id)
     previous=await db.first('SELECT value FROM request_record WHERE name=? AND deleted=0',(key,))

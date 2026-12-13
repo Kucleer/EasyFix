@@ -1,6 +1,7 @@
 """单词管理、筛选和记忆曲线的 D1 实现。"""
 
 import json
+import re
 import random
 from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -70,6 +71,12 @@ async def list_words(db, params, skip, limit, student_id):
     """列表查询的数据库实现（只列这个学生的），params 为带 get 方法的查询参数。"""
     filters, values = ['w.deleted=0'], []
     # 词条类型与标注状态筛选，非法取值与其他筛选一致地忽略
+    if params.get('word_ids') is not None:
+        ids = params['word_ids'].split(',')
+        if not 1 <= len(ids) <= 100 or any(not re.fullmatch(r'[0-9]{1,15}', item) for item in ids):
+            raise HTTPException(422, '词条编号无效')
+        filters.append('w.id IN (SELECT value FROM json_each(?))')
+        values.append(json.dumps([int(item) for item in ids]))
     if params.get('entry_type') in ENTRY_TYPES:
         filters.append('w.entry_type=?')
         values.append(params['entry_type'])
@@ -258,6 +265,63 @@ def check_import_item(word, payload, valid_tags):
     return data, tags, valid
 
 
+def prepare_import_item(word, data, tags, position):
+    """组装已校验的单词和标注校验结果。"""
+    entry_type = word.get('entry_type') or entry_type_of(data['english'])
+    record = {
+        **data,
+        'tags': list(set(tags)),
+        'position': position,
+        'entry_type': entry_type,
+        'dictation_level': default_dictation_level(entry_type),
+        'focus_spec': None,
+        'focus_status': 'none',
+        'focus_updated_at': None,
+    }
+    result = {'english': data['english'], 'success': True}
+    if word.get('focus_spec') is not None:
+        try:
+            checked_spec = validate_focus_spec(word['focus_spec'], data['english'])
+            record['focus_spec'] = json.dumps(checked_spec, ensure_ascii=False)
+            record['focus_status'] = 'confirmed'
+        except ValueError as error:
+            result['focus_error'] = str(error)
+    return record, result
+
+
+def word_insert_statements(records, student_id, stamp):
+    """构造可和来源、标签一同提交的单词批量写语句。"""
+    sql = (
+        "INSERT INTO word(id,english,chinese,phonetic,grade,semester,review_count,correct_count,"
+        "ease_factor,interval,learning_phase,deleted,created_at,updated_at,"
+        "entry_type,focus_spec,focus_status,focus_updated_at,dictation_level,student_id) "
+        "SELECT json_extract(value,'$.id'),json_extract(value,'$.english'),json_extract(value,'$.chinese'),"
+        "json_extract(value,'$.phonetic'),json_extract(value,'$.grade'),json_extract(value,'$.semester'),"
+        "0,0,250,1,'新学',0,?,?,"
+        "json_extract(value,'$.entry_type'),json_extract(value,'$.focus_spec'),"
+        "json_extract(value,'$.focus_status'),json_extract(value,'$.focus_updated_at'),"
+        "json_extract(value,'$.dictation_level'),? FROM json_each(?)"
+    )
+    return [(sql, (stamp, stamp, student_id, packed)) for packed in packed_rows(records)]
+
+
+def packed_rows(records):
+    """按绑定值字节长度分段，保持原子批处理。"""
+    parts, size = [], 2
+    for record in records:
+        text = json.dumps(record, ensure_ascii=False, separators=(',', ':'))
+        length = len(text.encode()) + 1
+        if length > 60000:
+            raise HTTPException(422, '单条词条过长')
+        if parts and size + length > 60000:
+            yield '[' + ','.join(parts) + ']'
+            parts, size = [], 2
+        parts.append(text)
+        size += length
+    if parts:
+        yield '[' + ','.join(parts) + ']'
+
+
 async def import_words(db, payload, student_id):
     """批量导入到这个学生名下；标注不合法的条目照常导入，并在结果里带 focus_error。"""
     words = payload.get('words', [])
@@ -270,25 +334,7 @@ async def import_words(db, payload, student_id):
         if not valid:
             results.append({'english': data.get('english'), 'success': False, 'error': '单词字段、学段或标签无效'})
             continue
-        entry_type = word.get('entry_type') or entry_type_of(data['english'])
-        record = {
-            **data,
-            'tags': list(set(tags)),
-            'position': len(results),
-            'entry_type': entry_type,
-            'dictation_level': default_dictation_level(entry_type),
-            'focus_spec': None,
-            'focus_status': 'none',
-            'focus_updated_at': None,
-        }
-        result = {'english': data['english'], 'success': True}
-        if word.get('focus_spec') is not None:
-            try:
-                checked_spec = validate_focus_spec(word['focus_spec'], data['english'])
-                record['focus_spec'] = json.dumps(checked_spec, ensure_ascii=False)
-                record['focus_status'] = 'confirmed'
-            except ValueError as error:
-                result['focus_error'] = str(error)
+        record, result = prepare_import_item(word, data, tags, len(results))
         records.append(record)
         results.append(result)
     if not records:
@@ -297,17 +343,6 @@ async def import_words(db, payload, student_id):
     for record in records:
         if record['focus_status'] == 'confirmed':
             record['focus_updated_at'] = stamp
-    insert_sql = (
-        "INSERT INTO word(id,english,chinese,phonetic,grade,semester,review_count,correct_count,"
-        "ease_factor,interval,learning_phase,deleted,created_at,updated_at,"
-        "entry_type,focus_spec,focus_status,focus_updated_at,dictation_level,student_id) "
-        "SELECT json_extract(value,'$.id'),json_extract(value,'$.english'),json_extract(value,'$.chinese'),"
-        "json_extract(value,'$.phonetic'),json_extract(value,'$.grade'),json_extract(value,'$.semester'),"
-        "0,0,250,1,'新学',0,?,?,"
-        "json_extract(value,'$.entry_type'),json_extract(value,'$.focus_spec'),"
-        "json_extract(value,'$.focus_status'),json_extract(value,'$.focus_updated_at'),"
-        "json_extract(value,'$.dictation_level'),? FROM json_each(?)"
-    )
     for attempt in range(2):
         # 用写入保护行保证并发时 id 区间没有被别人占用，冲突则整批重试一次
         # scope-ok: 新编号在全表里取最大值加一（编号全站唯一）
@@ -317,16 +352,15 @@ async def import_words(db, payload, student_id):
             record['id'] = maximum + index + 1
             results[record['position']]['id'] = record['id']
             links.extend({'word': record['id'], 'tag': tag} for tag in record['tags'])
-        packed = json.dumps(records, ensure_ascii=False)
         statements = [
             # scope-ok: 编号守卫同上
             ('UPDATE write_guard SET revision=CASE WHEN (SELECT COALESCE(MAX(id),0) FROM word)=? THEN revision+1 ELSE NULL END WHERE id=1', (maximum,)),
-            (insert_sql, (stamp, stamp, student_id, packed)),
+            *word_insert_statements(records, student_id, stamp),
         ]
-        if links:
+        for packed in packed_rows(links):
             statements.append((
                 "INSERT INTO word_tag(word_id,tag_id,deleted) SELECT json_extract(value,'$.word'),json_extract(value,'$.tag'),0 FROM json_each(?)",
-                (json.dumps(links),),
+                (packed,),
             ))
         try:
             await db.batch(statements)

@@ -46,7 +46,12 @@
     <!-- 3. 题目清单（选题阶段，可增删换） -->
     <el-card v-if="stage === 'setup'" v-loading="planLoading" class="list-card" shadow="never">
       <div v-if="planError" class="list-empty">{{ planError }}</div>
-      <div v-else-if="planData && !planData.items.length" class="list-empty">这一科现在没有可以出的题</div>
+      <div v-else-if="planData && !planData.items.length" class="list-empty">
+        <p>当前学科和选题条件下没有可出题目。可换学科、核对题目或补充错题。</p>
+        <router-link to="/questions">查看错题与分类</router-link>
+        <span aria-hidden="true"> · </span>
+        <router-link to="/upload">录入错题</router-link>
+      </div>
       <template v-else-if="planData">
         <section v-for="group in planGroups" :key="group.module_id" class="module-group">
           <h3 class="module-title">{{ group.module_name || '未分模块' }}<span class="module-count">{{ group.items.length }} 道</span></h3>

@@ -63,8 +63,8 @@ export const wordApi = {
   },
 
   // 批量新增单词（words: [{english, chinese, grade?, semester?}]）
-  createBatch(words) {
-    return api.post('/words/batch', { words })
+  createBatch(words, options = {}) {
+    return api.post('/words/batch', { ...options, words })
   },
 
   // 获取单词记忆曲线

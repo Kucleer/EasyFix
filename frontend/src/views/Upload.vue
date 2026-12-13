@@ -155,6 +155,7 @@
 </template>
 
 <script setup>
+import { readStudentPreference, writeStudentPreference } from '@/stores/studentContext'
 import { useCatalogStore } from '@/stores/catalog'
 // 录入错题页：选图 → 识别中 → 整理，任何时候都可以改为手工录
 import PageHeading from '@/components/PageHeading.vue'
@@ -213,7 +214,7 @@ const photo_collapsed = ref(false)  // 手机端原图是否收起
 
 /** 读 localStorage 里保存的上次选择（整数），没有时返回 null。 */
 const read_last_choice = (key) => {
-  const value = localStorage.getItem(key)
+  const value = readStudentPreference(key)
   return value ? parseInt(value) : null
 }
 
@@ -240,9 +241,9 @@ const read_error_text = (error) => {
 
 /** 把选图时的学科年级学期存进 localStorage，下次沿用。 */
 const remember_pick_choice = () => {
-  if (pick_form.subject_id) localStorage.setItem('lastSubjectId', pick_form.subject_id)
-  if (pick_form.grade) localStorage.setItem('lastGrade', pick_form.grade)
-  if (pick_form.semester) localStorage.setItem('lastSemester', pick_form.semester)
+  if (pick_form.subject_id) writeStudentPreference('lastSubjectId', pick_form.subject_id)
+  if (pick_form.grade) writeStudentPreference('lastGrade', pick_form.grade)
+  if (pick_form.semester) writeStudentPreference('lastSemester', pick_form.semester)
 }
 
 // ---------------------------------------------------------------- 识别循环

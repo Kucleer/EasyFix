@@ -26,7 +26,7 @@ const LOGIN_PAGE = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
   + 'const b=e.target.querySelector("button"),out=document.getElementById("error");b.disabled=true;out.textContent="";'
   + 'try{const r=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},'
   + 'body:JSON.stringify({username:document.getElementById("username").value.trim(),password:document.getElementById("password").value})});'
-  + 'if(r.ok){location.replace("/");return}const d=await r.json().catch(()=>({}));out.textContent=d.detail||"登录失败，请重试。"}'
+  + 'if(r.ok){try{localStorage.setItem("easyfix:session-event",crypto.randomUUID())}catch{}location.replace("/");return}const d=await r.json().catch(()=>({}));out.textContent=d.detail||"登录失败，请重试。"}'
   + 'catch{out.textContent="连接失败，请稍后重试。"}finally{b.disabled=false}};</script></html>';
 
 /** 返回 JSON 响应；和后端一样禁止缓存。 */

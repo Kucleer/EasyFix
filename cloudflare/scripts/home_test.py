@@ -22,6 +22,13 @@ run = starmap_test.run
 MOMENT = datetime(2026, 11, 21, 10, 0)      # 周六上午：本周是 11-16 到 11-22（周日 20:00 结束）
 
 
+def build_db():
+    """首页依赖入门迁移。测试数据在迁移之后创建，以模拟新学生。"""
+    c = weekly_test.build_db()
+    c.executescript((ROOT / 'migrations' / '0019_textbook_onboarding.sql').read_text(encoding='utf-8'))
+    return c
+
+
 def home_of(db, moment=MOMENT):
     """用 db 算首页数据；让 home、targeted 直接使用传入的 db。"""
     import home
@@ -70,7 +77,7 @@ def test_sky_counts_and_top_names():
 
 def test_home_week_matches_weekly_facts():
     """同一个 week_end 下，首页本周的录入、批改、默写天数和周报 facts 相等。"""
-    c = weekly_test.build_db()
+    c = build_db()
     starmap_test.add_question(c, 1, 1, '2026-11-17 10:00:00.000000', [101])
     starmap_test.add_question(c, 2, 1, '2026-11-18 10:00:00.000000', [101])
     starmap_test.add_question(c, 3, 1, '2026-11-10 10:00:00.000000', [102])         # 上周：不算
@@ -89,12 +96,12 @@ def test_home_week_matches_weekly_facts():
     assert home['week']['monday'] == '2026-11-16' and home['week']['sunday'] == '2026-11-22'
     assert [d['active'] for d in home['week']['days']] == [False, True, False, True, True, False, False]
     assert home['streak_days'] == 2     # 今天（11-21）没默写，从昨天数：11-20、11-19 连续，11-18 断
-    assert set(home) == {'review', 'grading', 'targeted', 'words', 'flip', 'streak_days', 'week', 'sky'}
+    assert set(home) == {'review', 'grading', 'targeted', 'words', 'flip', 'streak_days', 'week', 'sky', 'onboarding'}
 
 
 def test_home_streak_counts_from_yesterday():
     """今天没默写、昨天和前天有：连续 2 天。"""
-    c = weekly_test.build_db()
+    c = build_db()
     for day in ('2026-11-19', '2026-11-20'):
         weekly_test.add_dictation(c, 1, day + ' 19:00:00', 1)
     c.commit()
@@ -103,7 +110,7 @@ def test_home_streak_counts_from_yesterday():
 
 def test_home_review_targeted_words_and_sky():
     """待核对数和最新卷子、考点卷创建时间、到期单词数、星空三档。"""
-    c = weekly_test.build_db()
+    c = build_db()
     starmap_test.add_paper(c, 7, 1, '2026-11-10')
     starmap_test.add_paper(c, 8, 1, '2026-11-15')
     starmap_test.add_question(c, 1, 1, '2026-11-17 10:00:00.000000', [101], status='pending', paper_id=7)
@@ -126,7 +133,7 @@ def test_home_review_targeted_words_and_sky():
 
 def test_home_empty_database():
     """什么数据都没有：各项为 0 或 null，不报错。"""
-    home = home_of(starmap_test.adapter(weekly_test.build_db()))
+    home = home_of(starmap_test.adapter(build_db()))
     assert home['review'] == {'count': 0, 'latest_paper': None}
     assert home['grading'] == {'count': 0, 'oldest': None}
     assert home['targeted'] == {'last_created_at': None}
@@ -138,7 +145,7 @@ def test_grading_pending_not_limited_to_30_days():
     """40 天前的未批改错题练习卷也计入待批改，oldest 是它；targeted/status 的 pending_count 一致。"""
     import targeted
     from analytics import now
-    c = weekly_test.build_db()
+    c = build_db()
     starmap_test.add_question(c, 1, 1, '2026-09-01 08:00:00', [101])
     old = targeted_test.days_ago(40)
     targeted_test.add_set(c, 80, old, None, [(1, None, 'original')])
@@ -154,14 +161,14 @@ def test_grading_pending_not_limited_to_30_days():
 
 def test_home_flip_empty_database():
     """没有错题、没有翻牌：flip 是 {total: 0, done: 0}，week.flip_days 为 0。"""
-    home = home_of(starmap_test.adapter(weekly_test.build_db()))
+    home = home_of(starmap_test.adapter(build_db()))
     assert home['flip'] == {'total': 0, 'done': 0} and home['week']['flip_days'] == 0
 
 
 def test_home_flip_progress_and_days():
     """flip 是今天的进度（和 /api/flip/today 同一套选题）；week.flip_days 和周报 facts 的翻牌天数相同。"""
     import flip
-    c = weekly_test.build_db()
+    c = build_db()
     for qid in range(1, 6):
         starmap_test.add_question(c, qid, 1, '2026-11-01 10:00:00.000000', [101])
     weekly_test.add_flip(c, 1, '2026-11-15 19:00:00.000000')        # 上一期：不算
@@ -182,7 +189,7 @@ def test_home_flip_progress_and_days():
 
 def test_home_streak_counts_flip_days():
     """连续天数和七天打卡条：默写或翻一翻都算有学习记录；只录入错题不算。"""
-    c = weekly_test.build_db()
+    c = build_db()
     weekly_test.add_dictation(c, 1, '2026-11-18 19:00:00', 1)
     weekly_test.add_flip(c, 1, '2026-11-19 19:00:00.000000')
     weekly_test.add_dictation(c, 1, '2026-11-20 19:00:00', 1)
@@ -201,7 +208,7 @@ def test_home_streak_counts_flip_days():
 def test_stats_words_returns_low_accuracy_and_frequency():
     """正确率低于 70% 的词和每天复习次数。"""
     import analytics
-    c = weekly_test.build_db()
+    c = build_db()
     weekly_test.add_dictation(c, 1, '2026-11-19 10:00:00', 0)
     weekly_test.add_dictation(c, 1, '2026-11-19 11:00:00', 1)
     weekly_test.add_dictation(c, 2, '2026-11-20 10:00:00', 1)

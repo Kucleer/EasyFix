@@ -29,6 +29,10 @@ from weekly import router as weekly_router, run_scheduled
 from home import router as home_router
 from flip import router as flip_router
 from accounts import router as accounts_router
+from onboarding import router as onboarding_router
+from textbooks import router as textbooks_router
+from textbook_import import router as textbook_import_router
+from word_scan import router as word_scan_router, expire_scans
 
 app = FastAPI(title='EasyFix Cloudflare', docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -40,6 +44,7 @@ class Default(asgi.entrypoint(app)):
         """Cron 触发（wrangler.jsonc 的 triggers.crons）：挑一个这期周报还没做完的学生推进一步，打印一行日志（北京时间周日 20:00–23:50 每 10 分钟一次）。"""
         # 用 self.env：和 HTTP 请求拿到的是同一个包装过的 env（D1 绑定由运行时转换参数）
         await run_scheduled(self.env)
+        await expire_scans(self.env)
 
 
 app.middleware('http')(guard)
@@ -67,6 +72,10 @@ app.include_router(knowledge_router)
 app.include_router(scan_router)
 app.include_router(questions_router)
 app.include_router(word_focus_router)
+app.include_router(onboarding_router)
+app.include_router(textbooks_router)
+app.include_router(textbook_import_router)
+app.include_router(word_scan_router)
 app.include_router(words_router)
 app.include_router(readings_router)
 app.include_router(settings_router)

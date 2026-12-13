@@ -1,4 +1,8 @@
 <template>
+  <div v-if="accountStore.contextChanged" class="student-context-notice" role="alert">
+    <span>当前会话已变更。此页草稿已保留，切回原学生后可继续。</span>
+    <el-button size="small" @click="reloadContext">打开当前学生页面</el-button>
+  </div>
   <div class="app-shell">
     <!-- 电脑侧栏：按"学生用 / 家长用 / 看成果"分组，样式照样稿 -->
     <aside class="app-sidebar">
@@ -108,6 +112,8 @@ import { useRoute } from 'vue-router'
 import LineIcon from '@/components/ui/LineIcon.vue'
 import { ElMessage } from 'element-plus'
 import { useAccountStore } from '@/stores/account'
+import { SESSION_EVENT_KEY } from '@/stores/studentContext'
+import { clearApiCache } from '@/api/http'
 import { useAppConfigStore } from '@/stores/appConfig'
 import { useReviewCountStore } from '@/stores/reviewCount'
 // "翻一翻"入口开关放在 config/features.js，首页和菜单共用
@@ -207,10 +213,41 @@ function link_of(item) {
 watch(() => route.fullPath, () => { more_open.value = false })
 
 // 进入应用时加载配置并刷新待核对数量
-onMounted(() => { accountStore.load(); appConfigStore.load(); reviewCountStore.refresh() })
+function contextEvent(event) {
+  if (event.type === 'storage' && event.key !== SESSION_EVENT_KEY) return
+  if (event.type === 'visibilitychange' && document.visibilityState !== 'visible') return
+  clearApiCache()
+  accountStore.checkContext()
+}
+
+function reloadContext() {
+  window.location.reload()
+}
+
+onMounted(() => {
+  accountStore.load()
+  appConfigStore.load()
+  reviewCountStore.refresh()
+  window.addEventListener('storage', contextEvent)
+  window.addEventListener('easyfix:student-changed', contextEvent)
+  document.addEventListener('visibilitychange', contextEvent)
+})
+
 </script>
 
 <style scoped>
+.student-context-notice {
+  position: fixed;
+  z-index: 4000;
+  inset: 0 0 auto;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
 /* 当前学生和退出：样式尽量简单，跟随侧栏原有的颜色变量 */
 .student-switch { margin: 4px 12px 12px; }
 .student-name { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 0; border-radius: 999px;

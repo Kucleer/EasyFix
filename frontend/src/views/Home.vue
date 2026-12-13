@@ -21,7 +21,12 @@
       <div class="week"><div class="bone week-bone"></div><div class="bone week-bone"></div></div>
     </div>
 
+    <OnboardingPaths v-else-if="home.onboarding?.show" :progress="home.onboarding"
+      @update="home.onboarding = $event" />
+
     <template v-else>
+      <el-button v-if="home.onboarding?.state === 'collapsed' && !home.onboarding.completed"
+        text @click="reopenGuide">展开学习指南</el-button>
       <StudentEntries :words="home.words" :flip="home.flip" />
 
       <div class="zone">家长待办</div>
@@ -38,6 +43,9 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import OnboardingPaths from '@/components/home/OnboardingPaths.vue'
+import { onboardingApi } from '@/api/onboarding'
 import DailyLine from '@/components/home/DailyLine.vue'
 import StudentEntries from '@/components/home/StudentEntries.vue'
 import ParentTodos from '@/components/home/ParentTodos.vue'
@@ -72,6 +80,14 @@ async function load_home() {
     failed.value = true
   } finally {
     loading.value = false
+  }
+}
+
+async function reopenGuide() {
+  try {
+    home.value.onboarding = (await onboardingApi.state('open')).data
+  } catch {
+    ElMessage.error('学习指南暂时无法打开')
   }
 }
 

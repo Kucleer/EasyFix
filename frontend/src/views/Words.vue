@@ -1,6 +1,46 @@
 <template>
   <div class="words">
     <PageHeading title="让单词，慢慢熟悉起来" description="温习、默写与整理，找到适合自己的记忆节奏。" />
+    <div class="learning-actions">
+      <el-button @click="textbookVisible = true">教材与单元</el-button>
+      <el-button @click="openPersonal()">导入自己的词表</el-button>
+    </div>
+    <TextbookPicker v-model="textbookVisible" @personal="openPersonal" @learn="learnGroup" @imported="refreshWords" />
+    <el-dialog v-model="personalVisible" title="导入自己的词表" width="min(490px, 94vw)">
+      <div class="learning-actions">
+        <el-button v-if="photoEnabled" @click="openPhoto">拍课本单词表</el-button>
+        <el-button @click="openText('text')">粘贴文本</el-button>
+        <el-button @click="openText('file')">上传 TXT/CSV</el-button>
+        <el-button @click="openManual">手工添加</el-button>
+      </div>
+    </el-dialog>
+    <WordPhotoImport v-if="photoEnabled" v-model="photoVisible" :grade="personalTerm.grade"
+      :semester="personalTerm.semester" @text="photoToText" @learn="learnGroup" @imported="refreshPhotoWords" />
+    <el-dialog v-model="groupVisible" :title="studyItems.length ? '背这一组' : '开始学习'" width="min(540px, 94vw)">
+      <p v-if="groupError" role="alert">{{ groupError }}</p>
+      <section v-if="activeStudy" class="study-card">
+        <span>{{ studyIndex + 1 }}/{{ studyItems.length }}</span>
+        <strong lang="en">{{ activeStudy.english }}</strong>
+        <span v-if="activeStudy.phonetic">{{ activeStudy.phonetic }}</span>
+        <p v-if="revealed">{{ activeStudy.chinese }}</p>
+        <div class="learning-actions">
+          <el-button :loading="audioLoading" @click="playWordAudio(activeStudy.id)">听发音</el-button>
+          <el-button @click="revealed = !revealed">{{ revealed ? '隐藏释义' : '翻卡看释义' }}</el-button>
+          <el-button :disabled="studyIndex === 0" @click="moveStudy(-1)">上一条</el-button>
+          <el-button :disabled="studyIndex + 1 === studyItems.length" @click="moveStudy(1)">下一条</el-button>
+        </div>
+      </section>
+      <template #footer>
+        <el-button v-if="studyItems.length" type="primary" @click="learnGroup(studyItems.map(item => item.id), 'dictation')">默写这一组</el-button>
+      </template>
+    </el-dialog>
+    <el-dialog v-model="importResultVisible" title="词表已加入" width="min(490px, 94vw)">
+      <p>接下来可以背诵或默写本次导入的前 {{ importedIds.length }} 条。</p>
+      <div class="learning-actions">
+        <el-button type="primary" @click="learnImported('study')">背这一组</el-button>
+        <el-button @click="learnImported('dictation')">开始默写</el-button>
+      </div>
+    </el-dialog>
     <el-card>
       <template #header>
         <div class="card-header">
@@ -204,7 +244,7 @@
             <ListActions :primary="word_primary_action(row)" :actions="word_more_actions(row)" />
           </div>
         </div>
-        <el-empty v-if="!words.items.length" description="暂无单词" :image-size="80" />
+        <el-empty v-if="!words.items.length" :description="hasLibrary ? '没有符合筛选条件的词条' : '单词本还是空的，可以先导入词表'" :image-size="80" />
       </div>
 
       <!-- 单词列表 -->
@@ -617,10 +657,10 @@
     <PhraseAnnotateDialog ref="annotateDialogRef" @finished="refreshAfterAnnotate" />
 
     <!-- 导入弹窗 -->
-    <el-dialog v-model="importDialogVisible" title="导入单词" width="1100px" class="import-dialog">
+    <el-dialog v-model="importDialogVisible" title="导入单词" width="min(1100px, 94vw)" class="import-dialog">
       <el-form :model="importForm" label-width="100px">
         <el-form-item label="导入方式">
-          <el-radio-group v-model="importForm.mode">
+          <el-radio-group v-model="importForm.mode" @change="changeImportMode">
             <el-radio label="text">文本粘贴</el-radio>
             <el-radio label="file">文件上传</el-radio>
           </el-radio-group>
@@ -641,6 +681,7 @@ orange 橙子"
         <el-form-item v-else-if="importForm.mode === 'file'" label="上传文件">
           <el-upload
             ref="uploadRef"
+            :on-remove="() => { importForm.file = null; importForm.parsedWords = [] }"
             :auto-upload="false"
             :limit="1"
             accept=".txt,.csv"
@@ -709,6 +750,9 @@ orange 橙子"
 </template>
 
 <script setup>
+import TextbookPicker from '@/components/TextbookPicker.vue'
+import WordPhotoImport from '@/components/WordPhotoImport.vue'
+import { onboardingApi } from '@/api/onboarding'
 import { useCatalogStore } from '@/stores/catalog'
 import PageHeading from '@/components/PageHeading.vue'
 import DictationInput from '@/components/DictationInput.vue'
@@ -925,6 +969,20 @@ const printForm = reactive({
 
 // 导入相关
 const importDialogVisible = ref(false)
+const textbookVisible = ref(false)
+const personalVisible = ref(false)
+const photoVisible = ref(false)
+const photoEnabled = ref(false)
+const personalTerm = reactive({ grade: null, semester: null })
+const groupVisible = ref(false)
+const groupError = ref('')
+const studyItems = ref([])
+const studyIndex = ref(0)
+const revealed = ref(false)
+const activeStudy = computed(() => studyItems.value[studyIndex.value])
+const importedIds = ref([])
+const importResultVisible = ref(false)
+const hasLibrary = computed(() => typeStats.value?.some(item => item.total > 0) || words.value.total > 0)
 const importing = ref(false)
 const uploadRef = ref()
 const importForm = reactive({
@@ -1116,7 +1174,10 @@ const fetchTags = async () => {
   }
 }
 
+let manualForLearning = false
+
 const showAddDialog = () => {
+  manualForLearning = false
   dialogTitle.value = '新增单词'
   isEdit.value = false
   resetForm()
@@ -1168,8 +1229,9 @@ const saveWord = async () => {
       await wordApi.update(currentWordId.value, payload)
       ElMessage.success('更新成功')
     } else {
-      await wordApi.create(payload)
+      const { data } = await wordApi.create(payload)
       ElMessage.success('创建成功')
+      if (manualForLearning) showImportResult([data.id])
     }
     dialogVisible.value = false
     fetchWords()
@@ -1313,9 +1375,9 @@ const startReviewGame = async () => {
     const params = {
       count: reviewConfig.count,
     }
-    if (reviewConfig.grade) params.grade = reviewConfig.grade
+    if (reviewConfig.grade && !presetWordIds.value?.length) params.grade = reviewConfig.grade
     // 范围：非默认时传 entry_type（只练单词/词组）
-    if (reviewConfig.entry_type) params.entry_type = reviewConfig.entry_type
+    if (reviewConfig.entry_type && !presetWordIds.value?.length) params.entry_type = reviewConfig.entry_type
     // 词组档位：仅默写（type 1）且手动选档（非0）时传 dictation_level，选择/听力题型忽略残留的档位
     if (reviewConfig.type === 1 && reviewConfig.dictation_level) params.dictation_level = reviewConfig.dictation_level
     // 优先用“重练错词”的预置 id；否则用勾选的单词
@@ -1750,10 +1812,16 @@ const showImportDialog = () => {
   importForm.text = ''
   importForm.file = null
   importForm.parsedWords = []
-  importForm.grade = null
-  importForm.semester = null
+  importForm.grade = appConfigStore.defaultGrade
+  importForm.semester = appConfigStore.defaultSemester
   importForm.tag_ids = []
   importDialogVisible.value = true
+}
+
+function changeImportMode() {
+  importForm.parsedWords = []
+  importForm.file = null
+  onTextChange()
 }
 
 const handleFileChange = (file) => {
@@ -1762,9 +1830,7 @@ const handleFileChange = (file) => {
 
 // 文本模式变化时更新预览
 const onTextChange = () => {
-  if (importForm.mode === 'text' && importForm.text.trim()) {
-    importForm.parsedWords = smartParseWords(importForm.text)
-  }
+  if (importForm.mode === 'text') importForm.parsedWords = smartParseWords(importForm.text)
 }
 
 // 文件模式变化时
@@ -1901,68 +1967,140 @@ const parseTextToWords = (text) => {
   return words
 }
 
-const importWords = async () => {
-  let words = []
+function refreshWords() {
+  fetchWords()
+  fetchTypeStats()
+}
 
-  // 优先使用预览表格中的数据（用户可能已编辑）
-  if (importForm.parsedWords && importForm.parsedWords.length > 0) {
-    words = importForm.parsedWords.filter(w => w.english && w.chinese)
-  } else if (importForm.mode === 'text') {
-    if (!importForm.text.trim()) {
-      ElMessage.warning('请输入单词内容')
-      return
-    }
-    words = smartParseWords(importForm.text)
-  } else if (importForm.mode === 'file') {
-    if (!importForm.file) {
-      ElMessage.warning('请选择文件')
-      return
-    }
-    // 读取文件内容
-    try {
-      const reader = new FileReader()
-      const fileContent = await new Promise((resolve, reject) => {
-        reader.onload = e => resolve(e.target.result)
-        reader.onerror = reject
-        reader.readAsText(importForm.file)
-      })
-      words = smartParseWords(fileContent)
-    } catch (error) {
-      ElMessage.error('读取文件失败')
-      return
-    }
+function refreshPhotoWords() {
+  useCatalogStore().invalidate('tags')
+  fetchTags()
+  refreshWords()
+}
+
+function openPersonal(term = {}) {
+  personalTerm.grade = term.grade ?? appConfigStore.defaultGrade
+  personalTerm.semester = term.semester ?? appConfigStore.defaultSemester
+  personalVisible.value = true
+}
+
+function openPhoto() {
+  personalVisible.value = false
+  photoVisible.value = true
+}
+
+function openText(mode) {
+  personalVisible.value = false
+  showImportDialog()
+  importForm.mode = mode
+  importForm.grade = personalTerm.grade
+  importForm.semester = personalTerm.semester
+}
+
+function photoToText() {
+  photoVisible.value = false
+  openText('text')
+}
+
+function openManual() {
+  personalVisible.value = false
+  showAddDialog()
+  manualForLearning = true
+  form.grade = personalTerm.grade
+  form.semester = personalTerm.semester
+}
+
+function moveStudy(offset) {
+  studyIndex.value += offset
+  revealed.value = false
+}
+
+async function learnGroup(ids, mode) {
+  ids = [...new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 10)
+  if (mode === 'dictation' && ids.length) {
+    groupVisible.value = false
+    presetWordIds.value = ids
+    reviewConfig.type = 1
+    reviewConfig.dictation_level = 0
+    reviewConfig.count = 10
+    reviewStep.value = 'config'
+    reviewVisible.value = true
+    await startReviewGame()
+    return
   }
+  groupError.value = ''
+  studyItems.value = []
+  studyIndex.value = 0
+  revealed.value = false
+  groupVisible.value = true
+  try {
+    const params = ids.length ? { word_ids: ids.join(',') } :
+      { grade: appConfigStore.defaultGrade, semester: appConfigStore.defaultSemester }
+    let { data } = await wordApi.list({ ...params, limit: 10 })
+    if (!ids.length && !data.items.length) ({ data } = await wordApi.list({ limit: 10 }))
+    studyItems.value = ids.length ? ids.map(id => data.items.find(word => word.id === id)).filter(Boolean) : data.items
+    if (!studyItems.value.length) groupError.value = '没有可以学习的词条。请先导入词表。'
+  } catch {
+    groupError.value = '本组单词暂时无法读取。'
+  }
+}
 
+function showImportResult(ids) {
+  importedIds.value = ids.filter(Boolean).slice(0, 10)
+  importResultVisible.value = importedIds.value.length > 0
+}
+
+function learnImported(mode) {
+  importResultVisible.value = false
+  learnGroup(importedIds.value, mode)
+}
+
+const importWords = async () => {
+  if (importing.value) return
+  // 仅提交当前预览表中仍保留的行。
+  const words = importForm.parsedWords
   if (words.length === 0) {
     ElMessage.warning('未解析到有效单词')
     return
   }
 
-  importing.value = true
-  let successCount = 0
-  let failCount = 0
-
-  for (const word of words) {
-    try {
-      await wordApi.create({
-        english: word.english,
-        chinese: word.chinese,
-        phonetic: word.phonetic || undefined,
-        grade: importForm.grade,
-        semester: importForm.semester,
-        tag_ids: importForm.tag_ids,
-      })
-      successCount++
-    } catch (error) {
-      failCount++
-    }
+  if (words.length > 1000) {
+    ElMessage.warning('每次最多导入 1000 条，请分批处理')
+    return
   }
+  if (words.some(word => !word.english?.trim() || !word.chinese?.trim())) {
+    ElMessage.warning('请补齐英文和中文，或移除该行')
+    return
+  }
+  importing.value = true
+  try {
+    const { data } = await wordApi.createBatch(words, {
+      grade: importForm.grade,
+      semester: importForm.semester,
+      tag_ids: importForm.tag_ids,
+    })
+    ElMessage.success(`导入完成：成功 ${data.success_count} 条，失败 ${data.fail_count} 条`)
+    if (data.fail_count) {
+      importForm.parsedWords = words.filter((_, index) => !data.results[index]?.success)
+    } else {
+      importDialogVisible.value = false
+    }
+    refreshWords()
+    showImportResult(data.results.filter(row => row.success).map(row => row.id))
+  } catch (error) {
+    ElMessage.error(error.response?.data?.detail || '导入未完成，请重试')
+  } finally {
+    importing.value = false
+  }
+}
 
-  importing.value = false
-  importDialogVisible.value = false
-
-  ElMessage.success(`导入完成：成功 ${successCount} 个，失败 ${failCount} 个`)
-  fetchWords()
+function routeLearning() {
+  const { group, mode, personal, learn, semester, ...rest } = route.query
+  if (!group && !personal && !learn) return
+  if (group) learnGroup(String(group).split(','), mode)
+  else if (personal) openPersonal({ grade: Number(route.query.grade) || null, semester: Number(semester) || null })
+  else learnGroup([], 'study')
+  router.replace({ path: '/words', query: rest })
 }
 
 onMounted(async () => {
@@ -1982,6 +2120,8 @@ onMounted(async () => {
   fetchWords()
   fetchTags()
   fetchTypeStats()
+  onboardingApi.photoStatus().then(({ data }) => { photoEnabled.value = data.enabled }).catch(() => {})
+  routeLearning()
   // 来自“重练错词”的跳转：带 review_ids 时直接打开对应错词的复习
   if (route.query.review_ids) {
     openPresetReview(route.query.review_ids)
@@ -1989,12 +2129,18 @@ onMounted(async () => {
 })
 
 // 路由上的 review_ids 变化时（例如在本页内再次跳转）也打开预置复习
+watch(() => [route.query.group, route.query.personal, route.query.learn], routeLearning)
 watch(() => route.query.review_ids, (val) => {
   if (val) openPresetReview(val)
 })
 </script>
 
 <style scoped>
+.learning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.learning-actions .el-button + .el-button { margin-left: 0; }
+.study-card { display: grid; gap: 10px; text-align: center; }
+.study-card strong { font-size: 30px; overflow-wrap: anywhere; }
+.study-card .learning-actions { justify-content: center; }
 .words  {
 
   max-width: 1400px;

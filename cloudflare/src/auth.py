@@ -50,6 +50,17 @@ async def guard(request, call_next):
     request.scope['easyfix_agent'] = is_agent
     if admin_only(request.method, path) and not identity['is_admin']:
         return JSONResponse({'detail': '只有管理员可以操作'}, status_code=403)
+    expected = request.headers.get('x-easyfix-expected-student')
+    business_write = request.method not in ('GET', 'HEAD', 'OPTIONS')
+    check_context = not is_agent and path.startswith('/api/') and path != '/api/auth/me'
+    if check_context and expected is None and business_write:
+        required = await Database(request.scope['env'].DB).first(
+            "SELECT value FROM runtime_config WHERE name='require_student_context' AND deleted=0")
+        if required and required['value'] == 'true':
+            return JSONResponse({'code': 'student_context_required', 'detail': '请重新打开页面确认当前学生'}, status_code=409)
+    if check_context and expected is not None and expected != str(identity['student_id']):
+        return JSONResponse({'code': 'student_changed', 'detail': '当前学生已切换。请切回原学生后再提交，当前内容已保留。'},
+                            status_code=409)
     migration_agent = is_agent
     ready=str(getattr(request.scope['env'],'MIGRATION_READY','')).lower()=='true'
     if not ready and not migration_agent and request.method not in ('GET','HEAD','OPTIONS'):

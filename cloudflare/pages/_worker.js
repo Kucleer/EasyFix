@@ -58,6 +58,16 @@ async function logUpload(env,path,operator){
 async function handleUpload(request,env,url){
   const identity=await identify(request,env);
   if(!identity)return jsonResponse({detail:'需要登录'},401);
+  if(!identity.agent){
+    const expected=request.headers.get('X-EasyFix-Expected-Student');
+    if(expected!==null&&expected!==String(identity.studentId)){
+      return jsonResponse({code:'student_changed',detail:'当前学生已切换。请切回原学生继续。'},409);
+    }
+    if(expected===null){
+      const required=await env.DB.prepare("SELECT value FROM runtime_config WHERE name='require_student_context' AND deleted=0").first();
+      if(required?.value==='true')return jsonResponse({code:'student_context_required',detail:'请重新打开页面确认当前学生'},409);
+    }
+  }
   if(await maintenanceEnabled(env))return jsonResponse({detail:'系统维护中，请稍后再试'},503);
   const origin=request.headers.get('Origin');
   if(origin&&origin!==url.origin)return jsonResponse({detail:'请求来源无效'},403);
@@ -104,6 +114,7 @@ export default{
         if(!identity)return Response.json({detail:'需要登录'},{status:401});
         if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
         const key=decodeURIComponent(url.pathname.slice('/uploads/'.length));
+        if(key.startsWith('private-word-scans/'))return new Response('Not found',{status:404});
         if(!key||key.includes('\\')||key.split('/').some(part=>['','.','..'].includes(part)))return Response.json({detail:'附件路径无效'},{status:400});
         // 别家的附件按不存在处理，不透露它在不在
         if(!ownsUpload(identity.userId,key))return Response.json({detail:'附件不存在'},{status:404});

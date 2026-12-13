@@ -5,6 +5,7 @@ import 'element-plus/dist/index.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 
+import { useAccountStore } from './stores/account'
 import App from './App.vue'
 import KnowledgeTag from './components/KnowledgeTag.vue'
 import ListActions from './components/ListActions.vue'
@@ -20,8 +21,9 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 
 app.component('KnowledgeTag', KnowledgeTag)
 app.component('ListActions', ListActions)
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
 app.use(router)
 app.use(ElementPlus, { locale: zhCn })
 
-app.mount('#app')
+useAccountStore(pinia).load().finally(() => app.mount('#app'))

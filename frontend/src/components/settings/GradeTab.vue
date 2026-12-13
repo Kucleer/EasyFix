@@ -18,6 +18,11 @@
         <el-button type="primary" :loading="saving" :disabled="loading" @click="save">保存</el-button>
       </el-form-item>
     </el-form>
+    <div class="onboarding-actions">
+      <el-button @click="picker = true">选择英语教材</el-button>
+      <el-button text @click="reopen">重开学习指南</el-button>
+    </div>
+    <TextbookPicker v-model="picker" @learn="learn" @personal="personal" />
     <el-alert type="info" :closable="false" class="grade-alert">
       <template #title>
         保存后立即生效：单词、错题、阅读、周报、录入等页面的默认筛选和新建表单会自动带入默认年级。
@@ -28,6 +33,9 @@
 
 <script setup>
 import { reactive, ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import TextbookPicker from '@/components/TextbookPicker.vue'
+import { onboardingApi } from '@/api/onboarding'
 import { ElMessage } from 'element-plus'
 import { useAppConfigStore } from '@/stores/appConfig'
 import { use_is_mobile } from '@/composables/useIsMobile'
@@ -36,7 +44,26 @@ import { GRADE_OPTIONS, SEMESTER_OPTIONS } from './settingsModel'
 const appConfigStore = useAppConfigStore()
 const is_mobile = use_is_mobile()
 const form = reactive({ defaultGrade: null, defaultSemester: null })
+const router = useRouter()
+const picker = ref(false)
 const loading = ref(true)
+
+function personal({ grade, semester }) {
+  router.push({ path: '/words', query: { personal: '1', grade: grade || undefined, semester: semester || undefined } })
+}
+
+function learn(ids, mode) {
+  router.push({ path: '/words', query: { group: ids.join(','), mode } })
+}
+
+async function reopen() {
+  try {
+    await onboardingApi.state('reopened')
+    router.push('/')
+  } catch {
+    ElMessage.error('学习指南暂时无法打开')
+  }
+}
 const saving = ref(false)
 
 /** 读最新的默认年级、学期（强制重新请求，避免看到别处改过之前的旧值） */
