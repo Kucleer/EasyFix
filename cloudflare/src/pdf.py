@@ -59,8 +59,8 @@ def space_size(item):
     return 's' if length<=20 else 'm' if length<=80 else 'l'
 
 
-def build_targeted_payload(practice):
-    """考点卷的版式内容：按一级模块分组（组内保持题号顺序），另附家长用的答案页。"""
+def build_targeted_payload(practice, include_answers=True):
+    """考点卷的版式内容：按一级模块分组（组内保持题号顺序），按需附家长用的答案页。"""
     groups,order=[],{}
     answers=[]
     for item in sorted(practice['questions'],key=lambda row:row.get('number') or 0):
@@ -75,6 +75,8 @@ def build_targeted_payload(practice):
         for letter in 'abcd':question['option_'+letter]=item.get('option_'+letter)
         question['space']=space_size(item)
         groups[order[module_key]]['questions'].append(question)
+        if not include_answers:
+            continue
         point=' / '.join(part for part in (link.get('parent_name'),link.get('name')) if part) if link else ''
         similar=item.get('form')=='similar'
         answers.append({'number':item['number'],'answer':item.get('answer'),
@@ -85,13 +87,13 @@ def build_targeted_payload(practice):
     return {'template_version':TARGETED_TEMPLATE_VERSION,'layout':'targeted','title':practice['name'],'code':code,
             'groups':[{'title':'%s、%s（%d 题）'%(chinese_number(index),group['module'],len(group['questions'])),
                        'questions':group['questions']} for index,group in enumerate(groups,1)],
-            'answers':answers,
+            **({'answers':answers} if include_answers else {}),
             'footer':'手机上从首页的"专项练习"进待批改，找到 '+code}
 
 
-def build_payload(practice):
-    """把练习详情变成渲染器的输入。考点卷走新版式；其余和过去逐字段相同，旧 PDF 的指纹不变。"""
-    if practice.get('kind')=='targeted':return build_targeted_payload(practice)
+def build_payload(practice, include_answers=None):
+    """把练习详情变成渲染器的输入。考点卷走新版式；未指定时兼容既有版式与缓存。"""
+    if practice.get('kind')=='targeted':return build_targeted_payload(practice, include_answers is not False)
     printable=[]
     for item in practice['questions']:
         links=sorted(item.get('knowledge_points') or [],
@@ -104,6 +106,9 @@ def build_payload(practice):
                                    'parent_name':point.get('parent_name'),'name':point.get('name'),
                                    'is_primary':bool(point.get('is_primary'))} for point in links]
         fields['knowledge_point']=(path+'（主考点）') if path else None
+        if include_answers:
+            fields.update(include_solution=True, answer=item.get('answer'),
+                          analysis=item.get('explanation') if item.get('shown_form')=='similar' else item.get('analysis'))
         printable.append(fields)
     return {'template_version':TEMPLATE_VERSION,'title':practice['name'],'questions':printable,'passage':practice.get('passage')}
 
@@ -122,7 +127,7 @@ async def ensure_printable(db,practice):
         raise HTTPException(409,'还有 %d 道相似题没准备好，请先在出卷页准备完'%row['count'])
 
 
-async def generate_practice(practice_set_id,request):
+async def generate_practice(practice_set_id,request,include_answers=None):
     """读取真实练习内容，渲染成功后才更新 PDF 路径。"""
     from practices import get
     from identity import current_identity, upload_prefix
@@ -132,18 +137,25 @@ async def generate_practice(practice_set_id,request):
     if not practice['questions']:raise HTTPException(400,'练习集没有题目')
     await ensure_printable(db,practice)
     import hashlib
-    payload=build_payload(practice)
+    payload=build_payload(practice,include_answers)
     fingerprint=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     cache_name='pdf:'+str(practice_set_id)
-    cached=await db.first('SELECT value FROM runtime_config WHERE name=? AND deleted=0',(cache_name,))
-    if cached and cached['value']==fingerprint and practice.get('pdf_path'):
-        return {'pdf_url':'/uploads/'+practice['pdf_path']}
+    cached=await db.first(
+        'SELECT p.pdf_path,c.value FROM practice_set p JOIN runtime_config c ON c.name=? AND c.deleted=0 '
+        'WHERE p.id=? AND p.student_id=? AND p.deleted=0',(cache_name,practice_set_id,owner['student_id']))
+    if cached and cached['value']==fingerprint and cached['pdf_path']:
+        return {'pdf_url':'/uploads/'+cached['pdf_path']}
     response=await call(request,'/pdf',payload)
     # 新 PDF 放在本家庭的前缀下，网关按前缀判断归属
     key=upload_prefix(owner['user_id'])+'practice_sets/'+uuid4().hex+'.pdf'
     from js import Object
     from pyodide.ffi import to_js
     await request.scope['env'].IMAGES.put(key,await response.js_object.arrayBuffer(),to_js({'httpMetadata':{'contentType':'application/pdf'}},dict_converter=Object.fromEntries))
-    await db.run('UPDATE practice_set SET pdf_path=? WHERE id=? AND student_id=? AND deleted=0',(key,practice_set_id,owner['student_id']))
-    await db.run('INSERT INTO runtime_config(name,value,deleted,updated_at) VALUES(?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(name) DO UPDATE SET value=excluded.value,deleted=0,updated_at=excluded.updated_at',(cache_name,fingerprint))
+    await db.batch([
+        ('UPDATE practice_set SET pdf_path=? WHERE id=? AND student_id=? AND deleted=0',
+         (key,practice_set_id,owner['student_id'])),
+        ('INSERT INTO runtime_config(name,value,deleted,updated_at) VALUES(?,?,0,CURRENT_TIMESTAMP) '
+         'ON CONFLICT(name) DO UPDATE SET value=excluded.value,deleted=0,updated_at=excluded.updated_at',
+         (cache_name,fingerprint)),
+    ])
     return {'pdf_url':'/uploads/'+key}

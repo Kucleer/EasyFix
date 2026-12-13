@@ -42,7 +42,7 @@ export function targetedBody(payload, field, escape) {
   const header = `<header class="paper-header"><h1>${escape(payload.title)}</h1><div class="code">${escape(payload.code)}</div><div class="fills">${fill('姓名')}${fill('日期')}${fill('用时')}</div></header>`
   const groups = payload.groups.map(group =>
     `<section class="group"><h2>${escape(group.title)}</h2>${group.questions.map(question => questionHtml(question, field)).join('')}</section>`).join('')
-  const answers = `<section class="answers"><h2>答案与解析（家长用）</h2><div class="code">${escape(payload.code)}</div>${(payload.answers || []).map(item => answerHtml(item, field, escape)).join('')}</section>`
+  const answers = Array.isArray(payload.answers) ? `<section class="answers"><h2>答案与解析（家长用）</h2><div class="code">${escape(payload.code)}</div>${payload.answers.map(item => answerHtml(item, field, escape)).join('')}</section>` : ''
   return `${header}${groups}${answers}<footer class="paper-footer">${escape(payload.footer)}</footer>`
 }
 

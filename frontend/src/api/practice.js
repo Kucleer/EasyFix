@@ -28,8 +28,8 @@ export const practiceApi = {
   batchDownloadPdf(ids) {
     return api.post('/practice-sets/batch-download-pdf', { ids })
   },
-  generatePdf(id) {
-    return api.post(`/practice-sets/${id}/generate-pdf`)
+  generatePdf(id, includeAnswers) {
+    return api.post(`/practice-sets/${id}/generate-pdf`, null, { params: { include_answers: includeAnswers } })
   },
   // 提交批改：统一用 JSON，payload 里可带 question_results、question_knowledge、images 等
   markReviewed(id, payload = {}) {

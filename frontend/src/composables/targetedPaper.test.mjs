@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  REASON_LABELS, groupByModule, swapItem, removeItem, toggleForm, createPayload,
+  REASON_LABELS, groupByModule, swapItem, removeItem, toggleForm, setAllOriginal, createPayload,
   summary, initialMarks, toggleMark, gradePayload, countWrong, paperLabel,
   resumeLink, canResume, pendingSimilarCount,
   recognitionMap, marksFromRecognition, countUnsure, focusIds, visibleQuestions, shownForm, numberingChanged,
@@ -49,6 +49,17 @@ test('切换形式：check 的题不变', () => {
   assert.equal(toggleForm(plan, 0).items[0].form, 'similar')
   assert.equal(toggleForm(plan, 1), plan)
   assert.equal(plan.items[0].form, 'original')
+})
+
+test('批量改为原题：保留选题顺序和原因，提交时没有相似题', () => {
+  const plan = make_plan()
+  plan.items.push({ question_id: 14, point_id: 102, reason: 'spot', form: 'similar' })
+  const next = setAllOriginal(plan)
+  assert.deepEqual(next.items.map(item => item.question_id), [11, 12, 13, 14])
+  assert.deepEqual(next.items.map(item => item.reason), ['new', 'check', 'wrong', 'spot'])
+  assert.ok(createPayload(3, '卷', next).items.every(item => item.form === 'original'))
+  assert.equal(summary(next).similar, 0)
+  assert.equal(summary(plan).similar, 2)
 })
 
 test('请求体和汇总', () => {

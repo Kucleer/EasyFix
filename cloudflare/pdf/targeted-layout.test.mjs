@@ -32,6 +32,15 @@ test('题号连续，分组标题和答案页都在', () => {
   assert.ok(html.indexOf('class="answers"') > html.indexOf('data-label="题目3"'))
 })
 
+test('不含答案的 PDF 保留完整题目和页脚，省去整张答案页', () => {
+  const studentPayload = { ...payload }
+  delete studentPayload.answers
+  const html = targetedBody(studentPayload, field, escape)
+  assert.equal((html.match(/class="question"/g) || []).length, 3)
+  assert.match(html, /class="paper-footer"/)
+  assert.doesNotMatch(html, /class="answers"|答案一|解析一/)
+})
+
 test('留白档位写进 class', () => {
   const html = targetedBody(payload, field, String)
   assert.ok(html.includes('answer-space space-l'))

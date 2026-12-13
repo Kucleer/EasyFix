@@ -563,10 +563,10 @@ async def batch_delete(request:Request):
 
 
 @router.post('/{practice_set_id}/generate-pdf')
-async def pdf(practice_set_id:int,request:Request):
-    """按现有打印模板生成 PDF。"""
+async def pdf(practice_set_id:int,request:Request,include_answers:bool|None=None):
+    """按练习类型和答案选项生成 PDF。"""
     from pdf import generate_practice
-    return await generate_practice(practice_set_id,request)
+    return await generate_practice(practice_set_id,request,include_answers)
 
 
 @router.post('/batch-download-pdf')

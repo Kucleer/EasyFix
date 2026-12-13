@@ -1243,6 +1243,21 @@ EXPECTED_OLD_PAYLOAD = json.loads(
     '"template_version": "2", "title": "\\u65e7\\u7ec3\\u4e60"}')
 
 
+def test_pdf_answer_option():
+    """考点卷关掉答案时省去答案数据，手工卷开启后把答案和解析送到通用模板。"""
+    import pdf
+    detail = paper_detail()
+    parent = pdf.build_payload(detail, True)
+    student = pdf.build_payload(detail, False)
+    assert 'answers' in parent and 'answers' not in student
+    assert student == {key: value for key, value in parent.items() if key != 'answers'}
+    manual = {**OLD_DETAIL, 'questions': [{**OLD_DETAIL['questions'][0], 'answer': '答案', 'analysis': '解析'}]}
+    original = pdf.build_payload(manual, False)['questions'][0]
+    solved = pdf.build_payload(manual, True)['questions'][0]
+    assert 'answer' not in original and 'analysis' not in original
+    assert solved == {**original, 'include_solution': True, 'answer': '答案', 'analysis': '解析'}
+
+
 def test_build_payload_manual_unchanged():
     """非考点卷：内容和改动前 generate_practice 发出的逐字段相同，指纹不变。"""
     import hashlib
@@ -1502,6 +1517,7 @@ TESTS = [
     test_build_payload_reason_labels,
     test_build_payload_space_sizes,
     test_build_payload_manual_unchanged,
+    test_pdf_answer_option,
     test_local_generate_practice_writes_layout_json,
     test_pdf_refuses_unprepared_targeted,
     test_pdf_check_is_one_query,

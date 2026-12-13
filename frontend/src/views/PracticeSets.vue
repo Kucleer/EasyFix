@@ -554,6 +554,14 @@
         </el-tab-pane>
       </el-tabs>
     </el-dialog>
+    <el-dialog v-model="pdfOptionsVisible" title="生成练习卷 PDF" width="min(90vw, 420px)"
+      :close-on-click-modal="false" :before-close="closePdfOptions">
+      <el-checkbox v-model="includePdfAnswers" :disabled="pdfOptionsBusy">PDF 包含答案与解析</el-checkbox>
+      <template #footer>
+        <el-button :disabled="pdfOptionsBusy" @click="pdfOptionsVisible = false">取消</el-button>
+        <el-button type="primary" :loading="pdfOptionsBusy" @click="submitPdfOptions">生成 PDF</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -655,20 +663,43 @@ const handleSelectionChange = (selection) => {
 }
 
 const generatingPdfIds = ref([])
+const pdfOptionsVisible = ref(false)
+const pdfPractice = ref(null)
+const includePdfAnswers = ref(false)
+const pdfOptionsBusy = computed(() => generatingPdfIds.value.includes(pdfPractice.value?.id))
 
-const generatePdf = async (ps) => {
+function closePdfOptions(done) {
+  if (!pdfOptionsBusy.value) done()
+}
+
+async function submitPdfOptions() {
+  if (await generatePdf(pdfPractice.value, includePdfAnswers.value)) pdfOptionsVisible.value = false
+}
+
+const openPdfOptions = (ps) => {
   // 没批改的考点卷回出卷页生成：那里会先把没准备好的相似题准备完，再生成 PDF
   const link = resumeLink(ps)
   if (link) {
     router.push(link)
     return
   }
+  if (!isQuestionSet(ps)) {
+    generatePdf(ps)
+    return
+  }
+  pdfPractice.value = ps
+  includePdfAnswers.value = ps.kind === 'targeted'
+  pdfOptionsVisible.value = true
+}
+
+const generatePdf = async (ps, includeAnswers) => {
   if (generatingPdfIds.value.includes(ps.id)) return
   generatingPdfIds.value.push(ps.id)
   try {
-    const { data } = await practiceApi.generatePdf(ps.id)
+    const { data } = await practiceApi.generatePdf(ps.id, includeAnswers)
     ps.pdf_path = data.pdf_url.replace('/uploads/', '')
     ElMessage.success('PDF已生成，可点击下载')
+    return true
   } catch (error) {
     ElMessage.error(error.response?.data?.detail || 'PDF生成失败，请稍后重试')
   } finally {
@@ -728,8 +759,11 @@ const more_actions = (ps) => {
   items.push({
     label: ps.pdf_path ? '下载 PDF' : (ps.source_type === 'word' ? '暂无 PDF' : (generating ? '生成中…' : '生成 PDF')),
     disabled: !ps.pdf_path && (ps.source_type === 'word' || generating),
-    run: () => ps.pdf_path ? downloadPdf(ps) : generatePdf(ps),
+    run: () => ps.pdf_path ? downloadPdf(ps) : openPdfOptions(ps),
   })
+  if (ps.pdf_path && isQuestionSet(ps)) {
+    items.push({ label: '重新生成 PDF', disabled: generating, run: () => openPdfOptions(ps) })
+  }
   if (!needsGrading(ps)) {
     items.push({
       label: isQuestionSet(ps) && ps.reviewed ? '改批改' : '批改',

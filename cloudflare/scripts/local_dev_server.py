@@ -496,7 +496,7 @@ def make_local_generate_practice(uploads_dir):
     """
     uploads_dir = pathlib.Path(uploads_dir)
 
-    async def generate_practice(practice_set_id, request):
+    async def generate_practice(practice_set_id, request, include_answers=None):
         """读练习详情，用 pdf.build_payload 拼出版式数据并保存。"""
         pdf = importlib.import_module('pdf')
         practices = importlib.import_module('practices')
@@ -509,7 +509,7 @@ def make_local_generate_practice(uploads_dir):
         key = 'practice_sets/%s.json' % practice_set_id
         target = uploads_dir / key
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(pdf.build_payload(practice), ensure_ascii=False, indent=2), encoding='utf-8')
+        target.write_text(json.dumps(pdf.build_payload(practice, include_answers), ensure_ascii=False, indent=2), encoding='utf-8')
         await db.run('UPDATE practice_set SET pdf_path=? WHERE id=? AND deleted=0', (key, practice_set_id))
         return {'pdf_url': '/uploads/' + key}
 

@@ -54,7 +54,7 @@
 - [x] `POST /api/practice-sets/batch-delete`
 - [x] `POST /api/practice-sets/batch-download-pdf`
 - [x] `POST /api/practice-sets/generate-from-reading`
-- [x] `POST /api/practice-sets/{practice_set_id}/generate-pdf`
+- [x] `POST /api/practice-sets/{practice_set_id}/generate-pdf` 支持查询参数 `include_answers`，控制是否附带答案与解析
 - [x] `POST /api/practice-sets/{practice_set_id}/mark-reviewed`
 - [x] `POST /api/questions`
 - [x] `POST /api/questions/{question_id}/similar`

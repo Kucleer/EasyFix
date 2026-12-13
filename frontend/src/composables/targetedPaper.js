@@ -48,6 +48,11 @@ export function toggleForm(plan, index) {
   return { ...plan, items }
 }
 
+// 批量改题面，保留选题原因、顺序和备选题。
+export function setAllOriginal(plan) {
+  return { ...plan, items: plan.items.map(item => item.form === 'original' ? item : { ...item, form: 'original' }) }
+}
+
 // 创建考点卷的请求体
 export function createPayload(subjectId, name, plan) {
   return {

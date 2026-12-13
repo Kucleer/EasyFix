@@ -53,6 +53,9 @@
         <router-link to="/upload">录入错题</router-link>
       </div>
       <template v-else-if="planData">
+        <div class="list-actions">
+          <el-button :disabled="!planSummary.similar || creating" @click="onSetAllOriginal">全部设为原题</el-button>
+        </div>
         <section v-for="group in planGroups" :key="group.module_id" class="module-group">
           <h3 class="module-title">{{ group.module_name || '未分模块' }}<span class="module-count">{{ group.items.length }} 道</span></h3>
           <div v-for="item in group.items" :key="item.question_id" class="item-row">
@@ -147,7 +150,7 @@
                 size="small"
                 text
                 :loading="rerollingId === item.id"
-                :disabled="rerollingId !== null && rerollingId !== item.id"
+                :disabled="pdfLoading || (rerollingId !== null && rerollingId !== item.id)"
                 @click="onReroll(item)"
               >换一道相似题</el-button>
             </div>
@@ -159,8 +162,9 @@
         <div class="footer-bar">
           <div class="summary">卷子已经创建，题目不能再增删；想大改可以删掉重出。</div>
           <div class="footer-actions">
+            <el-checkbox v-model="includeAnswers" :disabled="pdfLoading">PDF 包含答案与解析</el-checkbox>
             <el-button type="danger" plain :loading="deleting" @click="onDeletePaper">删掉重出</el-button>
-            <el-button type="primary" :loading="pdfLoading" :disabled="prepareRunning || !!prepareError" @click="onGeneratePdf">生成 PDF</el-button>
+            <el-button type="primary" :loading="pdfLoading" :disabled="prepareRunning || !!prepareError || previewLoading || rerollingId !== null" @click="onGeneratePdf">生成 PDF</el-button>
           </div>
         </div>
       </el-card>
@@ -183,7 +187,7 @@ import { questionApi } from '@/api/question'
 import { useCatalogStore } from '@/stores/catalog'
 import {
   REASON_LABELS, FORM_LABELS, MODE_LABELS, STATE_LABELS,
-  groupByModule, swapItem, removeItem, toggleForm, createPayload, summary, canResume, pendingSimilarCount,
+  groupByModule, swapItem, removeItem, toggleForm, setAllOriginal, createPayload, summary, canResume, pendingSimilarCount,
 } from '@/composables/targetedPaper'
 
 const SIZE_MIN = 1          // 题量下限
@@ -225,6 +229,7 @@ const previewLoading = ref(false)
 const expanded = ref(new Set())     // 展开了答案和解析的题目行编号
 const rerollingId = ref(null)
 const pdfLoading = ref(false)
+const includeAnswers = ref(true)
 const deleting = ref(false)
 const pdfStale = ref(false)         // 已有 PDF 之后又换过相似题：PDF 是旧题面，要重新生成
 let leaving = false                 // 离开页面后停止准备循环
@@ -365,6 +370,10 @@ function onRemove(item) {
   planData.value = removeItem(planData.value, indexOf(item))
 }
 
+function onSetAllOriginal() {
+  planData.value = setAllOriginal(planData.value)
+}
+
 function onToggleForm(item) {
   planData.value = toggleForm(planData.value, indexOf(item))
 }
@@ -384,14 +393,15 @@ async function onCreate() {
     prepareDone.value = 0
     fallbackIds.value = new Set()
     expanded.value = new Set()
-    stage.value = 'preparing'
+    stage.value = prepareTotal.value ? 'preparing' : 'preview'
   } catch (error) {
     ElMessage.error(error_text(error, '创建卷子失败'))
     return
   } finally {
     creating.value = false
   }
-  await runPrepare()
+  if (prepareTotal.value) await runPrepare()
+  else await loadDetail()
 }
 
 /** 调一次 prepare；返回接口数据。 */
@@ -490,10 +500,11 @@ async function onReroll(item) {
 
 /** 生成 PDF 并在新窗口打开；先开空白窗口，避免等待后被浏览器拦截弹窗。 */
 async function onGeneratePdf() {
+  if (pdfLoading.value || !paper.value || previewLoading.value || rerollingId.value !== null) return
   const win = window.open('', '_blank')
   pdfLoading.value = true
   try {
-    const { data } = await practiceApi.generatePdf(paper.value.id)
+    const { data } = await practiceApi.generatePdf(paper.value.id, includeAnswers.value)
     paper.value = { ...paper.value, pdf_path: data.pdf_url.replace('/uploads/', '') }
     pdfStale.value = false
     if (win) win.location.href = data.pdf_url
@@ -551,12 +562,12 @@ async function resumePaper(id) {
     prepareDone.value = 0
     fallbackIds.value = new Set()
     expanded.value = new Set()
-    stage.value = 'preparing'
+    stage.value = prepareTotal.value ? 'preparing' : 'preview'
   } catch (error) {
     ElMessage.error(error_text(error, '读取卷子失败'))
     return false
   }
-  await runPrepare()
+  if (prepareTotal.value) await runPrepare()
   return true
 }
 
@@ -583,6 +594,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.list-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .targeted-paper {
   max-width: 1100px;
   margin: 0 auto;
