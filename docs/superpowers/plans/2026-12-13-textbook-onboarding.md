@@ -1,6 +1,8 @@
 # EasyFix 教材词库、新手引导与单词拍照导入开发计划
 
-2026-12-13 · 未实施 · [需求与验收口径](../specs/2026-12-13-textbook-onboarding-design.md)
+2026-12-13 · 首版已发布 · [需求与验收口径](../specs/2026-12-13-textbook-onboarding-design.md)
+
+发布见 [Cloudflare 发布记录](../../cloudflare-migration-status.md#变更记录英语教材词库与新家庭学习入门2026-12-13-已上线)。公共词库上线仍依赖逐册核验与共享授权，首册状态见 [六上英语候选词表核验](../specs/2026-12-13-textbook-content-review.md)。
 
 ## 接手方式
 
